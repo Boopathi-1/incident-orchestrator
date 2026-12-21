@@ -5,6 +5,7 @@ __pycache__/
 .venv/
 venv/
 .env
+.vercel/
 data/
 *.db
 *.sqlite
@@ -12,3 +13,5 @@ node_modules/
 dist/
 build/
 .DS_Store
+
+.vercel

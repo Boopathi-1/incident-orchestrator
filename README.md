@@ -1,5 +1,7 @@
 # ResolveDesk — E-Commerce Customer Support Agentic Orchestrator (Gemini)
 
+**Live Demo:** https://resolvedesk-ai.vercel.app
+
 A stateful **Multi-Agent Customer Support Orchestration** platform for an e-commerce storefront, built with **Google Gemini (`google-genai`)**, **FastAPI**, **SQLite checkpoints**, **SSE live streaming**, and a **human-crafted light-mode React + TypeScript helpdesk console**.
 
 When a customer opens a ticket (damaged delivery, duplicate card authorization, or pre-dispatch address change), a **Supervisor Planner** routes the ticket through four specialized agents—checking orders, carrier tracking, payment ledgers, customer profiles, and store policies—before drafting a grounded customer reply and pausing at a **Human-in-the-Loop Supervisor Gate** prior to issuing refunds or replacements.
