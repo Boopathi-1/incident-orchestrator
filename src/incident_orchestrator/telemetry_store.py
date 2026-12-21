@@ -1,18 +1,18 @@
-"""Simulated production telemetry, service dependency graph, git history & SRE runbooks."""
+"""Realistic E-Commerce Storefront database: orders, shipments, payments, customers & support policies."""
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any
 
 
 @dataclass(frozen=True)
 class ScenarioDefinition:
-    """Built-in production incident scenario for realistic triage & demo."""
+    """Built-in customer support tickets for live e-commerce triage."""
 
     scenario_id: str
     title: str
-    service: str
+    service: str  # Order ID
     severity: str
     symptom: str
     description: str
@@ -20,265 +20,228 @@ class ScenarioDefinition:
 
 SCENARIOS: list[ScenarioDefinition] = [
     ScenarioDefinition(
-        scenario_id="db-pool-exhaustion",
-        title="Checkout API 504 timeouts & Postgres connection pool saturation",
-        service="checkout-api",
-        severity="SEV1",
-        symptom="P99 latency jumped from 140ms to 11,800ms; 42% HTTP 504 errors on POST /v2/orders.",
-        description="Triggered after PR #418 lowered pool timeout while a migration held an ACCESS EXCLUSIVE lock.",
+        scenario_id="damaged-electronics",
+        title="Damaged item on arrival — Noise-Cancelling Headphones",
+        service="ORD-8842",
+        severity="HIGH",
+        symptom=(
+            "Hi, my headphones from order ORD-8842 arrived today with a cracked right earcup "
+            "and torn outer box. Can you send an express replacement or refund me?"
+        ),
+        description="VIP customer · $249.00 · Delivered 2 days ago with carrier transit-damage flag.",
     ),
     ScenarioDefinition(
-        scenario_id="jwks-rotation-500",
-        title="Auth Gateway 500 storm after JWKS signing key rotation",
-        service="auth-gateway",
-        severity="SEV1",
-        symptom="Token verification failing with KeyError('kid_2026_12') across 68% of API requests.",
-        description="New signing key rotated in KMS, but auth-gateway negative-cached JWKS miss for 24h.",
+        scenario_id="duplicate-charge",
+        title="Duplicate card charge & missing SAVE20 promo discount",
+        service="ORD-9104",
+        severity="URGENT",
+        symptom=(
+            "I checked my bank statement for order ORD-9104 and see two $165 charges! "
+            "Also my SAVE20 promo code did not apply at checkout. Please fix this right away."
+        ),
+        description="Billing dispute · 1 captured charge + 1 stuck pre-auth + eligible $33 promo adjustment.",
     ),
     ScenarioDefinition(
-        scenario_id="redis-stampede",
-        title="Catalog Service memory OOM & Redis cache stampede",
-        service="catalog-service",
-        severity="SEV2",
-        symptom="Redis CPU pegged at 99%, catalog pods OOMKilled every 4 minutes under flash-sale traffic.",
-        description="Deploy removed jittered TTL & singleflight lock on hot SKU cache keys.",
+        scenario_id="address-change-transit",
+        title="Urgent shipping address correction before carrier pickup",
+        service="ORD-9220",
+        severity="NORMAL",
+        symptom=(
+            "I accidentally left my old apartment #4B on order ORD-9220 placed 40 minutes ago. "
+            "Please update delivery to 742 Evergreen Ave, Apt 12C before it ships!"
+        ),
+        description="Fulfillment intercept · $420.00 · Warehouse status PACKED_AWAITING_CARRIER.",
     ),
 ]
 
 
-SERVICE_DEPENDENCIES: dict[str, dict[str, list[str]]] = {
-    "checkout-api": {
-        "upstream": ["api-gateway", "web-storefront"],
-        "downstream": ["postgres-primary", "payment-worker", "inventory-svc"],
+ORDERS_BY_ID: dict[str, dict[str, Any]] = {
+    "ORD-8842": {
+        "order_id": "ORD-8842",
+        "customer_id": "CUST-1042",
+        "placed_at": "2026-12-17T14:20:00Z",
+        "items": [{"sku": "SKU-ANC-900", "name": "StudioQuiet ANC Headphones", "qty": 1, "price_usd": 249.0}],
+        "total_usd": 249.0,
+        "promo_applied": None,
+        "fulfillment_status": "DELIVERED",
+        "days_since_delivery": 2,
     },
-    "auth-gateway": {
-        "upstream": ["api-gateway", "mobile-bff"],
-        "downstream": ["kms-signer", "session-redis"],
+    "ORD-9104": {
+        "order_id": "ORD-9104",
+        "customer_id": "CUST-2088",
+        "placed_at": "2026-12-20T19:05:00Z",
+        "items": [{"sku": "SKU-KEY-PRO", "name": "TactilePro Mechanical Keyboard", "qty": 1, "price_usd": 165.0}],
+        "total_usd": 165.0,
+        "promo_applied": None,
+        "promo_attempted": "SAVE20",
+        "fulfillment_status": "IN_TRANSIT",
+        "days_since_delivery": 0,
     },
-    "catalog-service": {
-        "upstream": ["web-storefront", "search-indexer"],
-        "downstream": ["catalog-redis", "postgres-read-replica"],
-    },
-    "payment-worker": {
-        "upstream": ["checkout-api"],
-        "downstream": ["stripe-adapter", "postgres-primary"],
-    },
-}
-
-
-LOGS_BY_SERVICE: dict[str, list[dict[str, Any]]] = {
-    "checkout-api": [
-        {
-            "ts": "2026-12-21T07:10:02Z",
-            "level": "ERROR",
-            "endpoint": "POST /v2/orders",
-            "msg": "PoolExhaustedError: Timeout acquiring Postgres connection from pool (max=20, active=20, waiting=184, wait_ms=5000)",
-            "trace_id": "tr-9811a",
-        },
-        {
-            "ts": "2026-12-21T07:10:04Z",
-            "level": "ERROR",
-            "endpoint": "POST /v2/orders",
-            "msg": "psycopg2.errors.LockNotAvailable: canceling statement due to lock timeout on table 'orders_ledger'",
-            "trace_id": "tr-9812b",
-        },
-        {
-            "ts": "2026-12-21T07:10:09Z",
-            "level": "WARN",
-            "endpoint": "GET /healthz/ready",
-            "msg": "DB readiness probe degraded: 4920ms response time",
-            "trace_id": "tr-9819c",
-        },
-    ],
-    "postgres-primary": [
-        {
-            "ts": "2026-12-21T07:08:51Z",
-            "level": "WARN",
-            "endpoint": "pg_stat_activity",
-            "msg": "PID 4412 holding ACCESS EXCLUSIVE lock on 'orders_ledger' for 142s (ALTER TABLE orders_ledger ADD COLUMN promo_meta JSONB)",
-            "trace_id": "pg-lock-01",
-        },
-    ],
-    "auth-gateway": [
-        {
-            "ts": "2026-12-21T07:02:11Z",
-            "level": "ERROR",
-            "endpoint": "POST /oauth/verify",
-            "msg": "JWKSKeyNotFound: kid='kid_2026_12' missing in cached keyset (cache_ttl_remaining=86100s)",
-            "trace_id": "tr-4401a",
-        },
-        {
-            "ts": "2026-12-21T07:02:15Z",
-            "level": "ERROR",
-            "endpoint": "POST /oauth/verify",
-            "msg": "CircuitBreaker bypassed: negative cache returned stale empty key for kid='kid_2026_12'",
-            "trace_id": "tr-4401d",
-        },
-    ],
-    "catalog-service": [
-        {
-            "ts": "2026-12-21T06:55:00Z",
-            "level": "ERROR",
-            "endpoint": "GET /v1/skus/{id}",
-            "msg": "Cache miss storm on key 'sku:featured:top100' - 1,420 concurrent origin DB queries triggered simultaneously",
-            "trace_id": "tr-7710a",
-        },
-        {
-            "ts": "2026-12-21T06:56:12Z",
-            "level": "CRITICAL",
-            "endpoint": "pod/catalog-7f9b",
-            "msg": "OOMKilled: container memory 2048Mi exceeded during response serialization burst",
-            "trace_id": "tr-7714z",
-        },
-    ],
-}
-
-
-METRICS_BY_SERVICE: dict[str, dict[str, Any]] = {
-    "checkout-api": {
-        "p99_latency_ms": {"baseline": 145, "current": 11800, "z_score": 9.4},
-        "error_rate_pct": {"baseline": 0.2, "current": 42.3, "z_score": 11.2},
-        "db_pool_waiters": {"baseline": 0, "current": 184, "z_score": 14.0},
-    },
-    "auth-gateway": {
-        "p99_latency_ms": {"baseline": 18, "current": 34, "z_score": 1.6},
-        "error_rate_pct": {"baseline": 0.05, "current": 68.4, "z_score": 18.7},
-        "jwks_cache_hit_pct": {"baseline": 99.9, "current": 100.0, "note": "stale negative cache hit"},
-    },
-    "catalog-service": {
-        "p99_latency_ms": {"baseline": 42, "current": 3950, "z_score": 8.9},
-        "redis_cpu_pct": {"baseline": 24, "current": 99.1, "z_score": 7.8},
-        "pod_restarts_15m": {"baseline": 0, "current": 7, "z_score": 12.1},
+    "ORD-9220": {
+        "order_id": "ORD-9220",
+        "customer_id": "CUST-3115",
+        "placed_at": "2026-12-21T07:10:00Z",
+        "items": [{"sku": "SKU-CHAIR-ERG", "name": "ErgoMesh Task Chair", "qty": 1, "price_usd": 420.0}],
+        "total_usd": 420.0,
+        "promo_applied": "WELCOME10",
+        "fulfillment_status": "PACKED_AWAITING_CARRIER",
+        "shipping_address": "742 Evergreen Ave, Apt 4B, Austin, TX",
+        "days_since_delivery": 0,
     },
 }
 
 
-DEPLOYMENTS_BY_SERVICE: dict[str, list[dict[str, Any]]] = {
-    "checkout-api": [
-        {
-            "deploy_id": "dep-20261221-0707",
-            "commit_sha": "a91f402",
-            "author": "devops-bot",
-            "deployed_at": "2026-12-21T07:07:30Z",
-            "summary": "PR #418: Lower DB pool max_size 60->20 + run migration 20261221_add_promo_meta.sql",
-        },
-        {
-            "deploy_id": "dep-20261220-1820",
-            "commit_sha": "88c210e",
-            "author": "maya.r",
-            "deployed_at": "2026-12-20T18:20:00Z",
-            "summary": "PR #415: Add idempotency header metric tag",
-        },
-    ],
-    "auth-gateway": [
-        {
-            "deploy_id": "dep-20261221-0700",
-            "commit_sha": "f32b910",
-            "author": "sec-platform",
-            "deployed_at": "2026-12-21T07:00:05Z",
-            "summary": "KMS key rotation to kid_2026_12 + negative cache TTL config update",
-        }
-    ],
-    "catalog-service": [
-        {
-            "deploy_id": "dep-20261221-0650",
-            "commit_sha": "c74d118",
-            "author": "alex.k",
-            "deployed_at": "2026-12-21T06:50:12Z",
-            "summary": "PR #309: Simplify SKU cache wrapper (removed singleflight mutex & jitter)",
-        }
-    ],
-}
-
-
-COMMIT_DIFFS: dict[str, dict[str, Any]] = {
-    "a91f402": {
-        "commit_sha": "a91f402",
-        "files_changed": ["config/db.yaml", "migrations/20261221_add_promo_meta.sql"],
-        "diff": (
-            "- db_pool_max: 60\n+ db_pool_max: 20\n"
-            "+ ALTER TABLE orders_ledger ADD COLUMN promo_meta JSONB DEFAULT '{}' NOT NULL;"
-        ),
-        "risk_signal": "HIGH: Non-concurrent DDL lock on hot 'orders_ledger' table combined with 3x smaller pool.",
+SHIPMENTS_BY_ORDER: dict[str, dict[str, Any]] = {
+    "ORD-8842": {
+        "order_id": "ORD-8842",
+        "carrier": "FedEx Express",
+        "tracking_number": "FX-774190221",
+        "status": "DELIVERED",
+        "carrier_events": [
+            "2026-12-18T22:10Z Hub Scan — Package outer carton flagged damaged at Memphis sort",
+            "2026-12-19T11:42Z Delivered — Front porch",
+        ],
     },
-    "f32b910": {
-        "commit_sha": "f32b910",
-        "files_changed": ["src/auth/jwks_cache.py"],
-        "diff": (
-            "- NEGATIVE_CACHE_TTL_SEC = 15\n+ NEGATIVE_CACHE_TTL_SEC = 86400\n"
-            "+ # Cache missing kid responses to avoid KMS spikes"
-        ),
-        "risk_signal": "HIGH: 24h negative cache pins missing kid during key rotation instead of refreshing JWKS.",
+    "ORD-9104": {
+        "order_id": "ORD-9104",
+        "carrier": "UPS Ground",
+        "tracking_number": "1Z999AA10123456784",
+        "status": "IN_TRANSIT",
+        "carrier_events": ["2026-12-21T03:15Z Departed regional facility"],
     },
-    "c74d118": {
-        "commit_sha": "c74d118",
-        "files_changed": ["src/catalog/cache.py"],
-        "diff": (
-            "- async with singleflight_lock(key):\n"
-            "-     ttl = BASE_TTL + random.randint(0, 60)\n"
-            "+ ttl = BASE_TTL"
-        ),
-        "risk_signal": "HIGH: Synchronized TTL expiration + removed singleflight causes origin stampede.",
+    "ORD-9220": {
+        "order_id": "ORD-9220",
+        "carrier": "DHL Parcel",
+        "tracking_number": "DHL-PENDING-8812",
+        "status": "PACKED_AWAITING_CARRIER",
+        "pickup_cutoff_minutes": 35,
+        "carrier_events": ["2026-12-21T07:32Z Label printed in Dallas Fulfillment Center — awaiting pickup"],
     },
 }
 
 
-RUNBOOKS: list[dict[str, Any]] = [
+PAYMENTS_BY_ORDER: dict[str, dict[str, Any]] = {
+    "ORD-8842": {
+        "order_id": "ORD-8842",
+        "transactions": [
+            {"txn_id": "TXN-8842-A", "type": "CAPTURE", "amount_usd": 249.0, "status": "SETTLED"}
+        ],
+        "duplicate_auth_detected": False,
+    },
+    "ORD-9104": {
+        "order_id": "ORD-9104",
+        "transactions": [
+            {"txn_id": "TXN-9104-A", "type": "CAPTURE", "amount_usd": 165.0, "status": "SETTLED"},
+            {"txn_id": "TXN-9104-B", "type": "PRE_AUTH", "amount_usd": 165.0, "status": "PENDING_DUPLICATE"},
+        ],
+        "duplicate_auth_detected": True,
+        "eligible_promo_credit_usd": 33.0,
+    },
+    "ORD-9220": {
+        "order_id": "ORD-9220",
+        "transactions": [
+            {"txn_id": "TXN-9220-A", "type": "CAPTURE", "amount_usd": 420.0, "status": "SETTLED"}
+        ],
+        "duplicate_auth_detected": False,
+    },
+}
+
+
+CUSTOMERS_BY_ID: dict[str, dict[str, Any]] = {
+    "CUST-1042": {
+        "customer_id": "CUST-1042",
+        "name": "Maya Lin",
+        "tier": "VIP_PLUS",
+        "lifetime_orders": 19,
+        "return_abuse_risk": "LOW",
+    },
+    "CUST-2088": {
+        "customer_id": "CUST-2088",
+        "name": "Daniel Brooks",
+        "tier": "STANDARD",
+        "lifetime_orders": 4,
+        "return_abuse_risk": "LOW",
+    },
+    "CUST-3115": {
+        "customer_id": "CUST-3115",
+        "name": "Sofia Patel",
+        "tier": "VIP",
+        "lifetime_orders": 11,
+        "return_abuse_risk": "LOW",
+    },
+}
+
+
+SUPPORT_POLICIES: list[dict[str, Any]] = [
     {
-        "runbook_id": "RB-101",
-        "title": "Postgres Lock Contention & Connection Pool Exhaustion",
-        "keywords": ["pool", "postgres", "lock", "504", "orders_ledger", "timeout", "checkout"],
-        "steps": [
-            "1. Identify blocking DDL PID in pg_stat_activity.",
-            "2. Terminate blocking migration or rollback offending deployment.",
-            "3. Restore DB pool size to baseline (60) and verify readiness probes recover.",
+        "policy_id": "POL-DAMAGE-01",
+        "title": "Damaged-on-Arrival Replacement & Refund Policy",
+        "keywords": ["damaged", "cracked", "broken", "earcup", "torn", "replacement", "headphones", "ord-8842"],
+        "rules": [
+            "Items reported damaged within 14 days of delivery with carrier damage scan qualify for immediate express replacement OR 100% refund.",
+            "Orders above $100 require Support Supervisor sign-off before issuing replacement/refund.",
         ],
         "recommended_action": {
-            "action_id": "act-rollback-checkout",
-            "title": "Rollback PR #418 & terminate blocking DDL lock",
-            "action_type": "rollback_deployment",
-            "command_preview": "kubectl rollout undo deploy/checkout-api --to-revision=415 && pg_terminate_backend(4412)",
+            "action_id": "act-replace-ord8842",
+            "title": "Dispatch express replacement & prepaid return label ($249.00)",
+            "action_type": "issue_express_replacement",
+            "command_preview": "create_replacement_order(ORD-8842, express=True) + email_prepaid_label(CUST-1042)",
+            "refund_amount_usd": 249.0,
             "risk_level": "HIGH",
-            "blast_radius": "checkout-api & postgres-primary active transactions (~184 queued requests)",
-            "rollback_plan": "Re-apply migration during maintenance window using nullable column + batched backfill.",
+            "blast_radius": "1 unit inventory allocation (SKU-ANC-900) + $249.00 carrier claim",
+            "rollback_plan": "Cancel replacement shipment prior to warehouse scan if customer prefers refund instead.",
+            "customer_reply_draft": (
+                "Hi Maya,\n\nI'm very sorry your StudioQuiet ANC Headphones (Order ORD-8842) arrived with a damaged earcup—our carrier logs also flagged outer box damage in transit.\n\n"
+                "Because you're within our 14-day arrival guarantee, I've queued a complimentary **express replacement** ($249.00 value) and a prepaid return label for the damaged unit. "
+                "As soon as our supervisor signs off, you'll receive the new tracking link within 15 minutes.\n\nBest,\nResolveDesk Support"
+            ),
         },
     },
     {
-        "runbook_id": "RB-204",
-        "title": "JWKS Signing Key Rotation Cache Poisoning",
-        "keywords": ["jwks", "kid", "auth", "500", "token", "rotation", "oauth"],
-        "steps": [
-            "1. Flush JWKS negative cache in auth-gateway Redis cluster.",
-            "2. Rollback negative-cache TTL from 86400s to 15s.",
-            "3. Verify /oauth/verify error rate drops below 0.5%.",
+        "policy_id": "POL-BILLING-02",
+        "title": "Duplicate Authorization & Retroactive Promo Credit Policy",
+        "keywords": ["charged", "twice", "duplicate", "billing", "promo", "save20", "discount", "ord-9104"],
+        "rules": [
+            "Pending duplicate pre-authorizations (PENDING_DUPLICATE) must be voided immediately at the payment gateway.",
+            "If an eligible 20% promo code (SAVE20) failed at checkout, issue a retroactive partial refund for the difference.",
         ],
         "recommended_action": {
-            "action_id": "act-flush-jwks",
-            "title": "Flush JWKS negative cache & restore 15s TTL",
-            "action_type": "flush_cache_and_rollback_config",
-            "command_preview": "redis-cli DEL jwks:negative:* && kubectl set env deploy/auth-gateway NEGATIVE_CACHE_TTL_SEC=15",
+            "action_id": "act-void-credit-ord9104",
+            "title": "Void duplicate $165 pre-auth & refund $33.00 SAVE20 promo credit",
+            "action_type": "void_auth_and_partial_refund",
+            "command_preview": "gateway.void_auth(TXN-9104-B, $165.00) + gateway.partial_refund(TXN-9104-A, $33.00)",
+            "refund_amount_usd": 33.0,
             "risk_level": "MEDIUM",
-            "blast_radius": "auth-gateway pods (brief KMS burst of ~20 req/s during warm-up)",
-            "rollback_plan": "Pin previous signing key kid_2026_11 as secondary validator if KMS degrades.",
+            "blast_radius": "Payment gateway void ($165 pending) + $33.00 settled credit to customer card",
+            "rollback_plan": "Re-invoice promo delta only if order is cancelled prior to delivery.",
+            "customer_reply_draft": (
+                "Hi Daniel,\n\nThanks for flagging this! I checked your payment ledger for Order ORD-9104 and confirmed two things:\n"
+                "1. You have only one settled charge ($165.00) plus a stuck duplicate pending hold ($165.00), which I am voiding immediately so it drops off your statement.\n"
+                "2. Your 20% SAVE20 discount was eligible, so I'm issuing a **$33.00 partial refund** back to your original card (arrives in 2-3 business days).\n\nBest,\nResolveDesk Support"
+            ),
         },
     },
     {
-        "runbook_id": "RB-309",
-        "title": "Redis Cache Stampede & Pod OOM Recovery",
-        "keywords": ["redis", "stampede", "oom", "catalog", "cache", "ttl", "singleflight"],
-        "steps": [
-            "1. Rollback PR #309 to re-enable singleflight lock and jittered TTL.",
-            "2. Scale catalog-service replicas temporarily +2 to absorb backlog.",
-            "3. Monitor Redis CPU & pod memory stabilization.",
+        "policy_id": "POL-SHIP-03",
+        "title": "Pre-Dispatch Warehouse Address Reroute Policy",
+        "keywords": ["address", "apartment", "shipping", "reroute", "dispatch", "ship", "ord-9220"],
+        "rules": [
+            "Orders in PACKED_AWAITING_CARRIER status can be intercepted before pickup cutoff to update apartment/street details.",
+            "No fee is charged for pre-dispatch label regeneration.",
         ],
         "recommended_action": {
-            "action_id": "act-rollback-catalog",
-            "title": "Rollback PR #309 to restore singleflight & TTL jitter",
-            "action_type": "rollback_deployment",
-            "command_preview": "kubectl rollout undo deploy/catalog-service --to-revision=308 && kubectl scale deploy/catalog-service --replicas=6",
+            "action_id": "act-reroute-ord9220",
+            "title": "Intercept warehouse label & update address to Apt 12C",
+            "action_type": "intercept_and_relabel_shipment",
+            "command_preview": "warehouse.hold_parcel(ORD-9220) -> update_address('742 Evergreen Ave, Apt 12C') -> regenerate_label()",
+            "refund_amount_usd": 0.0,
             "risk_level": "MEDIUM",
-            "blast_radius": "catalog-service pods rolling restart (zero downtime with PodDisruptionBudget)",
-            "rollback_plan": "Serve stale-while-revalidate from CDN edge if Redis saturates again.",
+            "blast_radius": "1 parcel label regeneration at Dallas Fulfillment Center (35m before carrier pickup)",
+            "rollback_plan": "Restore original label if carrier already scanned parcel onto truck.",
+            "customer_reply_draft": (
+                "Hi Sofia,\n\nGood catch—Order ORD-9220 is still at our Dallas warehouse awaiting DHL pickup (cutoff in 35 minutes). "
+                "I've placed a pre-dispatch intercept to update your delivery address to **742 Evergreen Ave, Apt 12C** and regenerate the shipping label at no extra charge.\n\nBest,\nResolveDesk Support"
+            ),
         },
     },
 ]

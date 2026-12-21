@@ -23,7 +23,7 @@ from .tools import ToolRegistry
 
 
 class OrchestratorEngine:
-    """Drives stateful multi-agent incident triage with checkpoint persistence & HITL safety."""
+    """Drives stateful multi-agent e-commerce customer support triage with HITL safety."""
 
     def __init__(self, settings: Settings) -> None:
         self.settings = settings
@@ -40,7 +40,7 @@ class OrchestratorEngine:
         symptom = scenario.symptom if scenario else payload.symptom
 
         record = IncidentRecord(
-            incident_id=f"INC-{uuid.uuid4().hex[:8].upper()}",
+            incident_id=f"TKT-{uuid.uuid4().hex[:6].upper()}",
             title=title,
             service=service,
             severity=payload.severity,
@@ -73,10 +73,10 @@ class OrchestratorEngine:
             await queue.put({"event": event, "data": data})
 
     async def run_triage(self, incident_id: str) -> IncidentRecord:
-        """Execute multi-agent orchestration up to the HITL approval gate."""
+        """Execute multi-agent support orchestration up to the Support Supervisor gate."""
         record = self.store.get(incident_id)
         if record is None:
-            raise KeyError(f"Incident {incident_id} not found")
+            raise KeyError(f"Ticket {incident_id} not found")
 
         if record.status in {IncidentStatus.AWAITING_APPROVAL, IncidentStatus.RESOLVED}:
             return record
@@ -87,8 +87,8 @@ class OrchestratorEngine:
         await self._emit(incident_id, "status", {"status": record.status.value})
 
         completed_phases: list[str] = []
-        log_findings: dict[str, Any] = {}
-        change_findings: dict[str, Any] = {}
+        order_findings: dict[str, Any] = {}
+        policy_findings: dict[str, Any] = {}
 
         try:
             budget = self.settings.max_orchestration_steps
@@ -102,30 +102,30 @@ class OrchestratorEngine:
 
                 if decision.next_agent == "COMPLETE":
                     break
-                elif decision.next_agent == "LogMetricsAgent":
-                    log_findings, step = await asyncio.to_thread(
-                        self.agents.run_log_metrics_agent, record
+                elif decision.next_agent == "OrderLogisticsAgent":
+                    order_findings, step = await asyncio.to_thread(
+                        self.agents.run_order_logistics_agent, record
                     )
-                    completed_phases.append("logs_metrics")
-                elif decision.next_agent == "ChangeTopologyAgent":
-                    change_findings, step = await asyncio.to_thread(
-                        self.agents.run_change_topology_agent, record
+                    completed_phases.append("order_logistics")
+                elif decision.next_agent == "PolicyEligibilityAgent":
+                    policy_findings, step = await asyncio.to_thread(
+                        self.agents.run_policy_agent, record, order_findings
                     )
-                    completed_phases.append("changes_topology")
-                elif decision.next_agent == "RunbookRemediationAgent":
+                    completed_phases.append("policy_eligibility")
+                elif decision.next_agent == "ResolutionDraftAgent":
                     action, step = await asyncio.to_thread(
-                        self.agents.run_runbook_agent, record, log_findings, change_findings
+                        self.agents.run_resolution_agent, record, order_findings, policy_findings
                     )
                     record.proposed_remediation = action
-                    completed_phases.append("runbook_plan")
+                    completed_phases.append("resolution_plan")
                 elif decision.next_agent == "VerifierGateAgent":
                     if record.proposed_remediation is None:
-                        raise RuntimeError("VerifierGate reached without proposed remediation")
+                        raise RuntimeError("VerifierGate reached without drafted resolution")
                     report, step = await asyncio.to_thread(
                         self.agents.run_verifier_gate,
                         record,
-                        log_findings,
-                        change_findings,
+                        order_findings,
+                        policy_findings,
                         record.proposed_remediation,
                     )
                     record.root_cause_report = report
@@ -155,12 +155,12 @@ class OrchestratorEngine:
     async def process_approval(
         self, incident_id: str, approval: ApprovalRequest
     ) -> IncidentRecord:
-        """Resume orchestration from HITL gate: execute approved action or reject safely."""
+        """Resume orchestration from HITL gate: execute refund/replacement or decline safely."""
         record = self.store.get(incident_id)
         if record is None:
-            raise KeyError(f"Incident {incident_id} not found")
+            raise KeyError(f"Ticket {incident_id} not found")
         if record.status != IncidentStatus.AWAITING_APPROVAL or record.proposed_remediation is None:
-            raise ValueError(f"Incident {incident_id} is not awaiting approval (status={record.status.value})")
+            raise ValueError(f"Ticket {incident_id} is not awaiting approval (status={record.status.value})")
 
         action = record.proposed_remediation
         action.approved = approval.approved
@@ -170,10 +170,10 @@ class OrchestratorEngine:
             record.status = IncidentStatus.REJECTED
             step = AgentStep(
                 step_index=len(record.steps) + 1,
-                agent_name="HumanGate",
+                agent_name="SupportLeadGate",
                 phase="approval_rejected",
-                summary=f"Remediation rejected by {approval.operator}",
-                reasoning=approval.comment or "Operator declined automated remediation.",
+                summary=f"Resolution declined by {approval.operator}",
+                reasoning=approval.comment or "Support lead chose manual follow-up.",
                 llm_provider="human",
             )
             record.steps.append(step)
@@ -194,9 +194,9 @@ class OrchestratorEngine:
         record.status = IncidentStatus.RESOLVED
         step = AgentStep(
             step_index=len(record.steps) + 1,
-            agent_name="RemediationExecutor",
+            agent_name="FulfillmentExecutor",
             phase="remediation_executed",
-            summary=f"Approved by {approval.operator}; remediation executed & health verified",
+            summary=f"Approved by {approval.operator}; action committed & customer reply dispatched",
             reasoning=approval.comment or result["post_check"],
             findings=result,
             llm_provider="deterministic-executor",

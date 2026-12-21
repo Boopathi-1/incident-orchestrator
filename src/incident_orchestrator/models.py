@@ -1,4 +1,4 @@
-"""Typed domain contracts for incidents, agent steps, tool calls, and HITL approvals."""
+"""Typed domain contracts for E-Commerce Customer Support Agentic Orchestration."""
 
 from __future__ import annotations
 
@@ -14,9 +14,9 @@ def utc_now_iso() -> str:
 
 
 class IncidentSeverity(str, Enum):
-    SEV1 = "SEV1"
-    SEV2 = "SEV2"
-    SEV3 = "SEV3"
+    URGENT = "URGENT"
+    HIGH = "HIGH"
+    NORMAL = "NORMAL"
 
 
 class IncidentStatus(str, Enum):
@@ -36,7 +36,7 @@ class RiskLevel(str, Enum):
 
 
 class ToolCallRecord(BaseModel):
-    """Audit record for a single deterministic tool invocation."""
+    """Audit record for a single deterministic support tool invocation."""
 
     tool_name: str
     arguments: dict[str, Any] = Field(default_factory=dict)
@@ -48,7 +48,7 @@ class ToolCallRecord(BaseModel):
 
 
 class AgentStep(BaseModel):
-    """One checkpointed step emitted by a specialized agent or the supervisor."""
+    """One checkpointed step emitted by a specialized support agent."""
 
     step_index: int
     agent_name: str
@@ -63,13 +63,15 @@ class AgentStep(BaseModel):
 
 
 class RemediationAction(BaseModel):
-    """Proposed remediation action subject to Human-in-the-Loop approval."""
+    """Proposed customer support resolution subject to Support Supervisor approval."""
 
     action_id: str
     title: str
-    service: str
+    service: str  # order_id
     action_type: str
-    command_preview: str
+    command_preview: str  # human-readable execution summary
+    customer_reply_draft: str = ""
+    refund_amount_usd: float = 0.0
     risk_level: RiskLevel
     blast_radius: str
     rollback_plan: str
@@ -80,37 +82,37 @@ class RemediationAction(BaseModel):
 
 
 class RootCauseReport(BaseModel):
-    """Evidence-grounded root-cause diagnosis produced by the VerifierGate."""
+    """Evidence-grounded case summary & policy verification produced by VerifierGate."""
 
     root_cause: str
     affected_services: list[str] = Field(default_factory=list)
-    suspected_commit: str | None = None
+    suspected_commit: str | None = None  # matched policy ID
     evidence_citations: list[str] = Field(default_factory=list)
     confidence_score: float = Field(ge=0.0, le=1.0)
     verification_notes: str
 
 
 class IncidentCreate(BaseModel):
-    """Payload to open a new production incident."""
+    """Payload to open a new e-commerce customer support ticket."""
 
     title: str = Field(min_length=4, max_length=200)
-    service: str = Field(min_length=2, max_length=80)
-    severity: IncidentSeverity = IncidentSeverity.SEV1
-    symptom: str = Field(min_length=5)
+    service: str = Field(min_length=2, max_length=80)  # Order ID (e.g. ORD-8842)
+    severity: IncidentSeverity = IncidentSeverity.HIGH
+    symptom: str = Field(min_length=5)  # Customer message
     scenario_id: str | None = None
     mode: str | None = None
 
 
 class ApprovalRequest(BaseModel):
-    """Human operator approval or rejection decision."""
+    """Support supervisor approval or decline decision."""
 
     approved: bool
-    operator: str = "sre-oncall"
+    operator: str = "support-lead"
     comment: str = ""
 
 
 class IncidentRecord(BaseModel):
-    """Full stateful incident execution record persisted across checkpoints."""
+    """Full stateful support ticket execution record persisted across checkpoints."""
 
     incident_id: str
     title: str
